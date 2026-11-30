@@ -192,7 +192,7 @@ export class CmdBtnService {
                     cmds: this.getCmds(),
                     showDialog: false,
                     editingExistingCommand: false,
-                    editingCmdRef: null,
+                    editingOriginal: null,
                     showParameterDialog: false,
                     parameterFields: [],
                     pendingCmd: null,
@@ -282,14 +282,14 @@ export class CmdBtnService {
                         appendCR: true,
                     }
                     this.editingExistingCommand = false
-                    this.editingCmdRef = null
+                    this.editingOriginal = null
                     this.showDialog = true
                     this.showContextMenu = false
                 },
                 closeDialog() {
                     this.showDialog = false
                     this.editingExistingCommand = false
-                    this.editingCmdRef = null
+                    this.editingOriginal = null
                 },
                 saveCommand() {
                     if (!this.newCmd.name || !this.newCmd.text) {
@@ -304,11 +304,15 @@ export class CmdBtnService {
                         group: this.newCmd.group || 'default',
                         appendCR: this.newCmd.appendCR,
                     }
-                    // When editing, update the exact command object being edited
-                    // (tracked by reference) so renaming it works and commands
-                    // that share a name are not confused for one another.
-                    const editIndex = this.editingExistingCommand && this.editingCmdRef
-                        ? cmds.indexOf(this.editingCmdRef)
+                    // When editing, update the existing command in place. We match
+                    // on the command's ORIGINAL name/text/group (captured when the
+                    // dialog opened) rather than by object reference: the buttons
+                    // render Vue reactive proxies, which are never identical to the
+                    // raw objects in the config store, so indexOf would always miss
+                    // and every edit would be saved as a new command.
+                    const orig = this.editingOriginal
+                    const editIndex = this.editingExistingCommand && orig
+                        ? cmds.findIndex(c => c.name === orig.name && c.text === orig.text && c.group === orig.group)
                         : -1
                     if (editIndex >= 0) {
                         cmds[editIndex] = { ...cmds[editIndex], ...values }
@@ -328,14 +332,20 @@ export class CmdBtnService {
                 editCommand(cmd) {
                     this.newCmd = { ...cmd }
                     this.editingExistingCommand = true
-                    this.editingCmdRef = cmd
+                    // Snapshot the identity as plain values, so saveCommand can
+                    // find this command again even after its fields are edited.
+                    this.editingOriginal = { name: cmd.name, text: cmd.text, group: cmd.group }
                     this.showContextMenu = false
                     this.showDialog = true
                 },
                 deleteCommand(cmd) {
                     if (confirm('Delete command: ' + cmd.name + '?')) {
                         const cmds = thisVar.qcCmds
-                        const index = cmds.indexOf(cmd) >= 0 ? cmds.indexOf(cmd) : cmds.findIndex(c => c.name === cmd.name)
+                        // Match on name/text/group rather than object reference:
+                        // the button renders a Vue proxy that is never identical
+                        // to the raw config object, so indexOf would miss and a
+                        // name-only match could delete the wrong duplicate.
+                        const index = cmds.findIndex(c => c.name === cmd.name && c.text === cmd.text && c.group === cmd.group)
                         if (index >= 0) {
                             cmds.splice(index, 1)
                             thisVar.config.save()
